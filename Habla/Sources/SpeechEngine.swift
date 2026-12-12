@@ -68,12 +68,4 @@ final class SpeechEngine: ObservableObject {
             }
         }
     }
-
-    /// Phoneme-level data from SFVoiceAnalytics (iOS 17+).
-    func phonemes(from segment: SFTranscriptionSegment) -> [String] {
-        // SFVoiceAnalytics.phonemes returns per-frame phoneme labels.
-        // Available when recognizer is configured for on-device recognition.
-        guard let analytics = segment.voiceAnalytics else { return [] }
-        return analytics.phonemes.acousticFeatureValuePerFrame.map { _ in "" }
-    }
 }
