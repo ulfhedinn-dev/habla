@@ -1,12 +1,26 @@
 name: TestFlight
 
+# Runs only after CI succeeds on main. Uploads are OFF until the repository
+# variable TESTFLIGHT_ENABLED is set to "true" (and the secrets listed in the
+# README exist), so a push never attempts a credentialed upload by accident.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
 
 jobs:
   deploy:
     name: Archive & Upload
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && vars.TESTFLIGHT_ENABLED == 'true'
+    timeout-minutes: 45
     runs-on: macos-26
     environment: testflight
 
@@ -14,6 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Select latest Xcode
         run: |
@@ -66,7 +81,7 @@ jobs:
         run: |
           xcodebuild \
             -project Habla.xcodeproj \
-            -scheme Habla \
+            -scheme Habla-iOS \
             -configuration Release \
             -destination generic/platform=iOS \
             -archivePath build/Habla.xcarchive \

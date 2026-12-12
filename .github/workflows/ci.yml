@@ -10,10 +10,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build & Test
     runs-on: macos-26
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
@@ -24,30 +28,33 @@ jobs:
           sudo xcode-select -s "/Applications/$XCODE_APP"
           xcodebuild -version
 
-      - name: Install xcodegen
-        run: brew install xcodegen
+      - name: Install xcodegen and xcpretty
+        run: |
+          brew install xcodegen
+          gem install xcpretty --no-document
 
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build iOS app (simulator)
+      - name: Test iOS (simulator)
         run: |
-          xcodebuild \
+          set -o pipefail
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          xcodebuild test \
             -project Habla.xcodeproj \
-            -scheme Habla \
-            -destination 'generic/platform=iOS Simulator' \
+            -scheme Habla-iOS \
+            -destination "id=$SIM" \
             -configuration Debug \
-            build \
             CODE_SIGNING_ALLOWED=NO \
-            | xcpretty --color || exit 1
+            | xcpretty --color
 
-      - name: Build macOS app
+      - name: Test macOS
         run: |
-          xcodebuild \
+          set -o pipefail
+          xcodebuild test \
             -project Habla.xcodeproj \
-            -scheme Habla \
-            -destination 'generic/platform=macOS' \
+            -scheme Habla-macOS \
+            -destination 'platform=macOS' \
             -configuration Debug \
-            build \
             CODE_SIGNING_ALLOWED=NO \
-            | xcpretty --color || exit 1
+            | xcpretty --color
