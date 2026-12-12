@@ -45,7 +45,9 @@ struct ConversationView: View {
             .padding()
         }
         .navigationTitle(language.displayName)
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 
     private func handleRecordingToggle() async {
