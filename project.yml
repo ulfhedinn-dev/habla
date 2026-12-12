@@ -22,3 +22,25 @@ targets:
         com.apple.security.device.audio-input: true
         com.apple.security.network.client: true
         com.apple.developer.foundation-models.inference: true
+  HablaTests:
+    type: bundle.unit-test
+    platform: [iOS, macOS]
+    sources: [Habla/Tests]
+    dependencies:
+      - target: Habla_${platform}
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Habla-iOS:
+    build:
+      targets:
+        Habla_iOS: all
+    test:
+      targets: [HablaTests_iOS]
+  Habla-macOS:
+    build:
+      targets:
+        Habla_macOS: all
+    test:
+      targets: [HablaTests_macOS]
