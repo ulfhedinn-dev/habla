@@ -2,26 +2,86 @@ import Foundation
 import Speech
 import AVFoundation
 
+/// Why `startRecording` did not start capturing.
+enum SpeechStartFailure: Equatable {
+    case recognizerUnavailable
+    case permissionDenied
+    case audioEngineFailed
+}
+
+/// The system speech/audio plumbing behind `SpeechEngine`. `SystemSpeechBackend` is the real one;
+/// tests inject a stub so the permission and failure paths run without a microphone.
+@MainActor
+protocol SpeechBackend {
+    func isRecognizerAvailable(locale: Locale) -> Bool
+    func requestAuthorization() async -> Bool
+    func startCapture() throws
+    func stopCapture() async -> String?
+}
+
 @MainActor
 final class SpeechEngine: ObservableObject {
+    @Published private(set) var isRecording = false
+    /// Set when the last `startRecording` could not start; nil after a successful start.
+    @Published private(set) var startFailure: SpeechStartFailure?
+
+    private let backend: SpeechBackend
+
+    convenience init() {
+        self.init(backend: SystemSpeechBackend())
+    }
+
+    init(backend: SpeechBackend) {
+        self.backend = backend
+    }
+
+    func startRecording(locale: Locale) async {
+        startFailure = nil
+        guard backend.isRecognizerAvailable(locale: locale) else {
+            startFailure = .recognizerUnavailable
+            return
+        }
+        guard await backend.requestAuthorization() else {
+            startFailure = .permissionDenied
+            return
+        }
+        do {
+            try backend.startCapture()
+            isRecording = true
+        } catch {
+            startFailure = .audioEngineFailed
+        }
+    }
+
+    func stopRecording() async -> String? {
+        guard isRecording else { return nil }
+        isRecording = false
+        return await backend.stopCapture()
+    }
+}
+
+@MainActor
+final class SystemSpeechBackend: SpeechBackend {
     private var recognizer: SFSpeechRecognizer?
     private var audioEngine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
 
-    private var continuation: CheckedContinuation<String?, Never>?
-
-    func startRecording(locale: Locale) async {
+    func isRecognizerAvailable(locale: Locale) -> Bool {
         recognizer = SFSpeechRecognizer(locale: locale)
-        guard let recognizer, recognizer.isAvailable else { return }
+        return recognizer?.isAvailable ?? false
+    }
 
-        let authorized = await withCheckedContinuation { cont in
+    func requestAuthorization() async -> Bool {
+        await withCheckedContinuation { cont in
             SFSpeechRecognizer.requestAuthorization { status in
                 cont.resume(returning: status == .authorized)
             }
         }
-        guard authorized else { return }
+    }
 
+    func startCapture() throws {
+        guard let recognizer else { return }
         let engine = AVAudioEngine()
         audioEngine = engine
         let req = SFSpeechAudioBufferRecognitionRequest()
@@ -35,11 +95,7 @@ final class SpeechEngine: ObservableObject {
             req?.append(buffer)
         }
 
-        do {
-            try engine.start()
-        } catch {
-            return
-        }
+        try engine.start()
 
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             // Results captured on stopRecording
@@ -49,7 +105,7 @@ final class SpeechEngine: ObservableObject {
         }
     }
 
-    func stopRecording() async -> String? {
+    func stopCapture() async -> String? {
         audioEngine?.inputNode.removeTap(onBus: 0)
         audioEngine?.stop()
         request?.endAudio()

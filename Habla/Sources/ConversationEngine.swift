@@ -6,54 +6,79 @@ import Foundation
 import FoundationModels
 #endif
 
+/// Produces the conversation partner's reply. The app uses Apple Intelligence
+/// (`AppleIntelligenceResponder`); tests inject a stub.
+@MainActor
+protocol ConversationResponder {
+    func respond(to text: String) async throws -> String
+}
+
+#if canImport(FoundationModels)
+@MainActor
+final class AppleIntelligenceResponder: ConversationResponder {
+    private let session: LanguageModelSession
+
+    init(instructions: String) {
+        session = LanguageModelSession(instructions: instructions)
+    }
+
+    func respond(to text: String) async throws -> String {
+        try await session.respond(to: text).content
+    }
+}
+#endif
+
 @MainActor
 final class ConversationEngine: ObservableObject {
+    static let fallbackText = "Apple Intelligence is not available on this device. Practice mode coming soon."
+
     @Published private(set) var messages: [ConversationMessage] = []
 
     private let language: Language
+    private let responder: ConversationResponder?
 
-    #if canImport(FoundationModels)
-    private var session: LanguageModelSession?
-    #endif
-
-    init(language: Language) {
-        self.language = language
-        setupSession()
+    convenience init(language: Language) {
+        self.init(language: language, responder: Self.defaultResponder(for: language))
     }
 
-    private func setupSession() {
-        #if canImport(FoundationModels)
-        let systemPrompt = """
+    /// `responder` nil means no model is available: every message gets the fallback reply.
+    init(language: Language, responder: ConversationResponder?) {
+        self.language = language
+        self.responder = responder
+    }
+
+    static func systemPrompt(for language: Language) -> String {
+        """
         You are a friendly, encouraging \(language.displayName) conversation partner.
         Speak only in \(language.displayName). Keep responses concise (1–3 sentences).
         Gently correct grammar errors by modeling the correct form naturally.
         """
-        session = LanguageModelSession(instructions: systemPrompt)
+    }
+
+    private static func defaultResponder(for language: Language) -> ConversationResponder? {
+        #if canImport(FoundationModels)
+        AppleIntelligenceResponder(instructions: systemPrompt(for: language))
+        #else
+        nil
         #endif
     }
 
     func send(message: ConversationMessage) async {
         messages.append(message)
 
-        #if canImport(FoundationModels)
-        guard let session else {
+        guard let responder else {
             appendFallback()
             return
         }
         do {
-            let response = try await session.respond(to: message.text)
-            let assistantMsg = ConversationMessage(role: .assistant, text: response.content)
-            messages.append(assistantMsg)
+            let reply = try await responder.respond(to: message.text)
+            messages.append(ConversationMessage(role: .assistant, text: reply))
         } catch {
             appendFallback()
         }
-        #else
-        appendFallback()
-        #endif
     }
 
     private func appendFallback() {
-        let text = "Apple Intelligence is not available on this device. Practice mode coming soon."
-        messages.append(ConversationMessage(role: .assistant, text: text))
+        messages.append(ConversationMessage(role: .assistant, text: Self.fallbackText))
     }
 }

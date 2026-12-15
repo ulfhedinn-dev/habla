@@ -61,6 +61,8 @@ struct ConversationView: View {
         } else {
             isRecording = true
             await speechEngine.startRecording(locale: language.locale)
+            // Permission denied / recognizer unavailable / audio failure: don't leave the mic button stuck on "recording".
+            isRecording = speechEngine.isRecording
         }
     }
 }
